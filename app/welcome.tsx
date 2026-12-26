@@ -1,24 +1,34 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  BackHandler,
+  InputAccessoryView,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   Text,
+  TextInput,
+  ToastAndroid,
   TouchableOpacity,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import AuthField from "../components/AuthField";
 import PhoneInput from "../components/PhoneInput";
 import SpinningLogo from "../components/SpinningLogo";
 import { useAuth } from "../contexts/AuthContext";
-import { rememberedPhone, rememberPhone, sanitizePhoneInput, toE164TH } from "../lib/phone";
+import { phoneTypingError, rememberedPhone, rememberPhone, sanitizePhoneInput, toE164TH } from "../lib/phone";
 import { BTN } from "../components/buttonTheme";
 import IconField from "../components/IconField";
 import { V2, V2C } from "../components/designVersion";
 
 const RING_SIZE = 140;
+
+/** กด back ซ้ำภายในเวลานี้ = ออกจากแอป (Android) */
+const EXIT_WINDOW_MS = 2000;
+
+/** แป้นตัวเลขของ iOS ไม่มีปุ่มขวาล่าง — ใช้แถบ "ถัดไป" เหนือแป้นแทน */
+const PHONE_ACCESSORY_ID = "welcome-phone-next";
 
 /**
  * หน้าแรกของคนที่ยังไม่ได้ login — เข้าสู่ระบบได้ในหน้านี้เลย (เบอร์ + รหัสผ่าน) และมีปุ่มสมัครใช้งานแยกชัด
@@ -35,6 +45,45 @@ export default function WelcomeScreen() {
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  // เปลี่ยน key = ช่องรหัสผ่านเริ่มใหม่แบบซ่อนตัวอักษร
+  const [passwordKey, setPasswordKey] = useState(0);
+  const passwordRef = useRef<TextInput>(null);
+
+  // หน้านี้ยังค้างอยู่ใต้หน้าสมัคร — กลับมาแล้วใช้เบอร์ที่แก้ล่าสุดจากหน้านั้น
+  useFocusEffect(
+    useCallback(() => {
+      const latest = rememberedPhone();
+      setPhone(latest);
+      setPhoneError(phoneTypingError(latest));
+    }, []),
+  );
+
+  // Android: กด back ครั้งแรกเตือนก่อน กดซ้ำใน 2 วินาทีจึงออก · มีหน้าก่อนหน้า (เปิดมาจากตั้งค่า) ย้อนกลับตามปกติ
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "android") return;
+      let lastBack = 0;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (router.canGoBack()) return false;
+        const now = Date.now();
+        if (now - lastBack < EXIT_WINDOW_MS) return false;
+        lastBack = now;
+        ToastAndroid.show("กดย้อนกลับอีกครั้งเพื่อออกจากแอป", ToastAndroid.SHORT);
+        return true;
+      });
+      return () => sub.remove();
+    }, [router]),
+  );
+
+  const onChangePhone = (t: string) => {
+    const next = sanitizePhoneInput(t);
+    setPhone(next);
+    rememberPhone(next);
+    setPhoneError(phoneTypingError(next));
+    setFormError("");
+  };
+
+  const focusPassword = () => passwordRef.current?.focus();
 
   const filled = phone.length > 0 && password.length > 0;
 
@@ -62,7 +111,8 @@ export default function WelcomeScreen() {
       setFormError(res.message);
       return;
     }
-    rememberPhone(phone);
+    // เข้าได้แล้วไม่ต้องจำเบอร์ — ออกจากระบบแล้วช่องเบอร์ต้องว่าง
+    rememberPhone("");
     // ล้างหน้านี้ออกจาก stack — กดย้อนจากหน้าถัดไปแล้วไม่วนกลับมาหน้า login
     if (router.canDismiss()) router.dismissAll();
     // ไม่มีบ้านก็เข้าหน้าหลักได้ — ระบบสร้างบ้านพื้นฐาน "บ้าน" ให้เอง (app/_layout.tsx)
@@ -70,7 +120,11 @@ export default function WelcomeScreen() {
   };
 
   const goRegister = () => {
-    rememberPhone(phone);
+    // ไม่ทิ้งรหัสผ่านค้างไว้ในหน้าที่อยู่ข้างใต้
+    setPassword("");
+    setPasswordError("");
+    setFormError("");
+    setPasswordKey((k) => k + 1);
     router.push("/register" as any);
   };
 
@@ -97,20 +151,25 @@ export default function WelcomeScreen() {
 
           <IconField
             icon="call-outline"
-            placeholder="เบอร์โทรศัพท์"
+            prefix="+66"
+            placeholder="08X XXX XXXX"
+            accessibilityLabel="เบอร์โทรศัพท์"
             value={phone}
             error={phoneError}
             keyboardType="number-pad"
-            maxLength={10}
+            // เผื่อวาง "+66 81-234-5678" หรือข้อความที่มีเบอร์ปน — sanitizePhoneInput ตัดเหลือ ≤ 10 หลักเอง
+            maxLength={40}
             textContentType="telephoneNumber"
-            onChangeText={(t) => {
-              setPhone(sanitizePhoneInput(t, phone));
-              setPhoneError("");
-              setFormError("");
-            }}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={focusPassword}
+            inputAccessoryViewID={Platform.OS === "ios" ? PHONE_ACCESSORY_ID : undefined}
+            onChangeText={onChangePhone}
           />
           <View className="mt-3">
             <IconField
+              key={passwordKey}
+              ref={passwordRef}
               icon="lock-closed-outline"
               placeholder="รหัสผ่าน"
               value={password}
@@ -167,6 +226,16 @@ export default function WelcomeScreen() {
             </TouchableOpacity>
           )}
         </ScrollView>
+
+        {Platform.OS === "ios" && (
+          <InputAccessoryView nativeID={PHONE_ACCESSORY_ID}>
+            <View className="flex-row justify-end bg-[#F2F3F5] border-t border-[#E5E6E9] px-4 py-2.5">
+              <TouchableOpacity onPress={focusPassword} hitSlop={10} accessibilityRole="button">
+                <Text className="text-base font-semibold text-[#292A32]">ถัดไป</Text>
+              </TouchableOpacity>
+            </View>
+          </InputAccessoryView>
+        )}
       </KeyboardAvoidingView>
     );
   }
@@ -195,11 +264,7 @@ export default function WelcomeScreen() {
         <PhoneInput
           value={phone}
           error={phoneError}
-          onChangeText={(t) => {
-            setPhone(sanitizePhoneInput(t, phone));
-            setPhoneError("");
-            setFormError("");
-          }}
+          onChangeText={onChangePhone}
           onDropdownChange={setDropdownOpen}
         />
 

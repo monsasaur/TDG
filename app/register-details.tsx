@@ -81,7 +81,8 @@ export default function RegisterDetailsScreen() {
       setFormError(res.message);
       return;
     }
-    rememberPhone(phone);
+    // เข้าได้แล้วไม่ต้องจำเบอร์ — ออกจากระบบแล้วช่องเบอร์ต้องว่าง
+    rememberPhone("");
     clearOtp();
     // บ้านพื้นฐานชื่อ "บ้าน" ถูกสร้างให้เองที่ app/_layout.tsx (DefaultHouseSetup) จึงเข้าหน้าหลักได้เลย
     if (router.canDismiss()) router.dismissAll();

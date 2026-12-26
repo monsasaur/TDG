@@ -10,6 +10,8 @@ const v2 = /DESIGN\s*=\s*"v2"/.test(design);
 module.exports = {
   content: ["./app/**/*.{js,jsx,ts,tsx}", "./components/**/*.{js,jsx,ts,tsx}"],
   presets: [require("nativewind/preset")],
+  // NativeWind บนเว็บ throw "Cannot manually set color scheme" ถ้าเป็นค่าเริ่มต้น (media)
+  darkMode: "class",
   theme: {
     extend: {
       colors: v2 ? palette.v2 : palette.v1,
