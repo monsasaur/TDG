@@ -10,7 +10,7 @@ import {
 import { Stack, useRouter } from "expo-router";
 import PageHeader from "../components/PageHeader";
 import PhoneInput from "../components/PhoneInput";
-import { rememberedPhone, rememberPhone, sanitizePhoneInput, toE164TH } from "../lib/phone";
+import { phoneTypingError, rememberedPhone, rememberPhone, sanitizePhoneInput, toE164TH } from "../lib/phone";
 import { BTN } from "../components/buttonTheme";
 import FormRow from "../components/FormRow";
 import { V2, V2C } from "../components/designVersion";
@@ -28,7 +28,7 @@ import { safeBack } from "../lib/navigation";
 export default function RegisterScreen() {
   const router = useRouter();
   const [phone, setPhone] = useState(rememberedPhone);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => phoneTypingError(rememberedPhone()));
 
   const filled = phone.length > 0;
 
@@ -45,21 +45,22 @@ export default function RegisterScreen() {
       return;
     }
     setError("");
-    rememberPhone(phone);
     clearOtp();
     issueOtp(e164);
     router.push({ pathname: "/register-otp", params: { phone } } as any);
   };
 
   const goLogin = () => {
-    rememberPhone(phone);
     if (router.canGoBack()) router.back();
     else router.replace("/welcome" as any);
   };
 
   const onChangePhone = (t: string) => {
-    setPhone(sanitizePhoneInput(t, phone));
-    if (error) setError("");
+    const next = sanitizePhoneInput(t);
+    setPhone(next);
+    // จำทุกครั้งที่พิมพ์ — กลับหน้า login ทางไหนก็ได้เบอร์ล่าสุด (ลิงก์ · ลูกศรบนหัว · ปุ่ม back / ปัดกลับ)
+    rememberPhone(next);
+    setError(phoneTypingError(next));
   };
 
   const hint = "เราจะส่งรหัสยืนยัน 6 หลักไปที่เบอร์นี้";
@@ -81,11 +82,12 @@ export default function RegisterScreen() {
             <FormRow
               icon="call-outline"
               label="เบอร์โทรศัพท์"
-              placeholder="08x-xxx-xxxx"
+              placeholder="08X XXX XXXX"
               value={phone}
               error={error}
               keyboardType="number-pad"
-              maxLength={10}
+              // เผื่อวาง "+66 81-234-5678" หรือข้อความที่มีเบอร์ปน — sanitizePhoneInput ตัดเหลือ ≤ 10 หลักเอง
+              maxLength={40}
               autoFocus
               last
               returnKeyType="next"

@@ -55,17 +55,29 @@ export function maskThaiPhone(value: string | null | undefined): string {
 
 const VALID_FIRST_DIGITS = ["0", "6", "8", "9"];
 
+/** "๐๘๑" → "081" */
+function thaiToArabicDigits(input: string): string {
+  return input.replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - 0x0e50));
+}
+
+/**
+ * error ที่ขึ้นทันทีระหว่างพิมพ์ — ตัวแรกไม่ใช่ 0 6 8 9 จึงไม่มีทางเป็นมือถือไทย (REQ-LOGIN-010a · 010b)
+ * กรณีอื่น (ว่าง / ไม่ครบหลัก) ตรวจตอนกดปุ่ม คืน "" ไว้ก่อน
+ */
+export function phoneTypingError(phone: string): string {
+  return phone && !VALID_FIRST_DIGITS.includes(phone[0]) ? "กรุณาตรวจสอบเบอร์โทรศัพท์" : "";
+}
+
 /**
  * ตัวกรองช่องกรอกเบอร์ (ใช้ร่วมกันหน้า welcome / login / register)
- * ตัดรหัสประเทศ 66 ออกก่อน (ดู stripCountryCode) · เก็บเฉพาะตัวเลข · ตัวแรกต้องเป็น 0 6 8 9 ไม่งั้นคงค่าเดิมไว้
+ * แปลงเลขไทยเป็นอารบิก · เก็บเฉพาะตัวเลข · ตัดรหัสประเทศ 66 แล้วเติม 0 กลับ ("+66 81-234-5678" → "0812345678")
+ * ตัวแรกที่ไม่ใช่ 0 6 8 9 ให้ขึ้นในช่องตามที่พิมพ์ แล้วบอกว่าผิดด้วย phoneTypingError (เดิมทิ้งเงียบ ๆ "512345678" เหลือ "678")
  * ยาวสุด 10 หลักถ้าขึ้นต้น 0 ไม่งั้น 9 — ยกเว้นขึ้นต้น 66 ยอมให้ถึง 10 หลักไว้ก่อน
- * เพราะอาจเป็นคนพิมพ์ 66812345678 ทีละตัว พอครบ 11 หลักจะถูกตัด 66 ออกเหลือ 812345678
+ * เพราะอาจเป็นคนพิมพ์ 66812345678 ทีละตัว พอครบ 11 หลักจะกลายเป็น 0812345678
  * (ถ้าหยุดที่ 9 หลัก = เบอร์ 066... ตามปกติ · ค้างที่ 10 หลัก toE164TH จะไม่ผ่าน หน้าจอขึ้นว่าเบอร์ไม่ถูกต้อง)
  */
-export function sanitizePhoneInput(input: string, prev: string): string {
-  const digits = stripCountryCode(input);
-  if (digits.length === 0) return "";
-  if (!VALID_FIRST_DIGITS.includes(digits[0])) return prev;
+export function sanitizePhoneInput(input: string): string {
+  const digits = toNationalDigits(thaiToArabicDigits(input));
   const max = digits[0] === "0" || digits.startsWith("66") ? 10 : 9;
   return digits.slice(0, max);
 }
